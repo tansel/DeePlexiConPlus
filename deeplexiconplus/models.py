@@ -104,7 +104,9 @@ def gasf_batch(paa):
 
 
 def build(arch, num_classes):
-    if arch == "dpcp":
+    if arch in ("dpcp", "dpcp_paa"):
+        # dpcp_paa: the same 1D network on DeePlexiCon's 224-point PAA vector, no GASF. It separates
+        # the effect of dropping the image transform from the effect of the longer input.
         return ResNet18_1D(num_classes)
     if arch == "dpc":
         return ResNet20v2_2D(num_classes)

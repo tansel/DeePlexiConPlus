@@ -41,7 +41,12 @@ def dmux(a):
             n_noseg += 1
             out.write(f"{fname}\t{rid}\tno_segment\t0\t" + "\t".join("0" for _ in classes) + "\n")
             continue
-        x = paa(seg, 224).astype(np.float32) if ck["arch"] == "dpc" else resample(seg, ck["length"])
+        if ck["arch"] == "dpcp":
+            x = resample(seg, ck["length"])
+        else:
+            x = paa(seg, 224).astype(np.float32)
+            if ck["arch"] == "dpcp_paa":
+                x = (x - np.median(x)) / ((np.median(np.abs(x - np.median(x))) * 1.4826) or 1.0)
         buf.append((fname, rid, x))
         if len(buf) >= a.batch_size:
             flush(buf)

@@ -76,7 +76,7 @@ def threshold_table(prob, y, cuts=(0.5, 0.6, 0.7, 0.8, 0.9, 0.95)):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arch", choices=["dpc", "dpcp"], required=True)
+    ap.add_argument("--arch", choices=["dpc", "dpcp", "dpcp_paa"], required=True)
     ap.add_argument("--data", nargs="+", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--min-reads", type=int, default=4000)
@@ -96,7 +96,11 @@ def main(argv=None):
     classes, split = make_split(t["barcode"], a.min_reads, a.n_train, a.n_val, a.n_test, a.seed)
     cmap = {b: i for i, b in enumerate(classes)}
     y_all = np.array([cmap.get(int(b), -1) for b in t["barcode"]], dtype=np.int64)
-    x_all = (t["paa"] if a.arch == "dpc" else t["res"]).astype(np.float32)
+    x_all = (t["paa"] if a.arch in ("dpc", "dpcp_paa") else t["res"]).astype(np.float32)
+    if a.arch == "dpcp_paa":
+        med = np.median(x_all, 1, keepdims=True)
+        mad = np.median(np.abs(x_all - med), 1, keepdims=True) * 1.4826
+        x_all = ((x_all - med) / np.where(mad > 0, mad, 1.0)).astype(np.float32)
     xs = {k: x_all[v] for k, v in split.items()}
     ys = {k: y_all[v] for k, v in split.items()}
     np.savez(os.path.join(a.out, "split.npz"), classes=np.array(classes),
