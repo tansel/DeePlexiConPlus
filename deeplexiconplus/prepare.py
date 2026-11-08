@@ -9,6 +9,8 @@ For each labelled read with a segment, the barcode stretch signal[start:stop] is
 two inputs the benchmark compares, both from the same cut:
   res   the DeePlexiConPlus input, resampled to --length points
   paa   the DeePlexiCon input before the GASF step, PAA to --image points
+  seg   the cut itself in pA as float16, all reads end to end, read i at seg[seg_off[i]:seg_off[i+1]],
+        for front ends computed at training time (the 224 x 224 fold of dpcp2d)
 
 Output is one .npz per run in --out, merged by `merge`.
 """
@@ -49,7 +51,7 @@ def run_one(job):
     run, label_path, seg_path, squig_path, out, length, image, min_len = job
     labels, segs = _labels(label_path), _segs(seg_path)
     keep = {r for r in labels if r in segs}
-    ids, bc, construct, res, pa, seglen = [], [], [], [], [], []
+    ids, bc, construct, res, pa, seglen, segs_out = [], [], [], [], [], [], []
     seen = set()
     n_lines = 0
     with open(squig_path) as f:
@@ -71,9 +73,11 @@ def run_one(job):
             res.append(resample(sig, length))
             pa.append(paa(sig, image).astype(np.float32))
             seglen.append(len(sig))
+            segs_out.append(sig.astype(np.float16))
     np.savez(os.path.join(out, f"{run}.npz"), ids=np.array(ids), barcode=np.array(bc, dtype=np.int16),
              construct=np.array(construct), res=np.stack(res), paa=np.stack(pa),
-             seglen=np.array(seglen, dtype=np.int32))
+             seglen=np.array(seglen, dtype=np.int32), seg=np.concatenate(segs_out),
+             seg_off=np.concatenate([[0], np.cumsum(seglen)]).astype(np.int64))
     return run, n_lines, len(labels), len(keep), len(ids)
 
 

@@ -8,7 +8,7 @@ import numpy as np
 def dmux(a):
     import torch
     from .io import iter_reads
-    from .models import build, gasf_batch
+    from .models import build, fold_batch, gasf_batch
     from .segment import cut
     from .transforms import paa, resample
 
@@ -23,8 +23,11 @@ def dmux(a):
     def flush(buf):
         if not buf:
             return
-        x = torch.from_numpy(np.stack([b[2] for b in buf])).to(dev)
-        x = gasf_batch(x) if ck["arch"] == "dpc" else x.unsqueeze(1)
+        if ck["arch"] == "dpcp2d":
+            x = fold_batch([torch.from_numpy(b[2]).to(dev) for b in buf])
+        else:
+            x = torch.from_numpy(np.stack([b[2] for b in buf])).to(dev)
+            x = gasf_batch(x) if ck["arch"] == "dpc" else x.unsqueeze(1)
         with torch.no_grad():
             p = torch.softmax(model(x).float(), 1).cpu().numpy()
         for (fname, rid, _), row in zip(buf, p):
@@ -41,7 +44,9 @@ def dmux(a):
             n_noseg += 1
             out.write(f"{fname}\t{rid}\tno_segment\t0\t" + "\t".join("0" for _ in classes) + "\n")
             continue
-        if ck["arch"] == "dpcp":
+        if ck["arch"] == "dpcp2d":
+            x = seg.astype(np.float32)
+        elif ck["arch"] == "dpcp":
             x = resample(seg, ck["length"])
         else:
             x = paa(seg, 224).astype(np.float32)

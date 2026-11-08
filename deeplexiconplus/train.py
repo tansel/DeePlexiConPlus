@@ -18,13 +18,43 @@ import torch
 from torch import nn
 
 from . import __version__
-from .models import build, gasf_batch
+from .models import build, fold_batch, gasf_batch
 
 
-def load_table(paths):
+class Segments:
+    """Variable-length barcode cuts stored end to end; x[idx] returns a list of float32 arrays."""
+
+    def __init__(self, flat, off):
+        self.flat, self.off = flat, off
+
+    def __len__(self):
+        return len(self.off) - 1
+
+    def __getitem__(self, idx):
+        if isinstance(idx, (int, np.integer)):
+            return self.flat[self.off[idx]:self.off[idx + 1]].astype(np.float32)
+        idx = np.asarray(idx)
+        keep = [self.flat[self.off[i]:self.off[i + 1]] for i in idx]
+        lens = np.array([len(k) for k in keep])
+        return Segments(np.concatenate(keep), np.concatenate([[0], np.cumsum(lens)]))
+
+    def as_list(self):
+        return [self[i] for i in range(len(self))]
+
+
+def load_table(paths, with_segments=False):
     parts = [np.load(p) for p in paths]
     cat = lambda k: np.concatenate([p[k] for p in parts])
-    return {k: cat(k) for k in ("ids", "barcode", "res", "paa", "seglen")}
+    t = {k: cat(k) for k in ("ids", "barcode", "res", "paa", "seglen")}
+    if with_segments:
+        flats, offs, base = [], [], 0
+        for p in parts:
+            o = p["seg_off"]
+            flats.append(p["seg"])
+            offs.append(o[:-1] + base)
+            base += o[-1]
+        t["seg"] = Segments(np.concatenate(flats), np.concatenate(offs + [[base]]))
+    return t
 
 
 def make_split(barcode, min_reads, n_train, n_val, n_test, seed):
@@ -44,11 +74,13 @@ def batches(x, y, bs, shuffle, rng):
     order = rng.permutation(len(y)) if shuffle else np.arange(len(y))
     for i in range(0, len(y), bs):
         j = order[i:i + bs]
-        yield torch.from_numpy(x[j]), torch.from_numpy(y[j])
+        yield x[j], torch.from_numpy(y[j])
 
 
 def to_input(arch, xb, dev):
-    xb = xb.to(dev, non_blocking=True)
+    if arch == "dpcp2d":
+        return fold_batch([torch.from_numpy(s).to(dev, non_blocking=True) for s in xb.as_list()])
+    xb = torch.from_numpy(xb).to(dev, non_blocking=True)
     return gasf_batch(xb) if arch == "dpc" else xb.unsqueeze(1)
 
 
@@ -76,7 +108,7 @@ def threshold_table(prob, y, cuts=(0.5, 0.6, 0.7, 0.8, 0.9, 0.95)):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arch", choices=["dpc", "dpcp", "dpcp_paa"], required=True)
+    ap.add_argument("--arch", choices=["dpc", "dpcp", "dpcp_paa", "dpcp2d"], required=True)
     ap.add_argument("--data", nargs="+", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--min-reads", type=int, default=4000)
@@ -92,11 +124,14 @@ def main(argv=None):
     torch.manual_seed(a.seed)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    t = load_table(a.data)
+    t = load_table(a.data, with_segments=a.arch == "dpcp2d")
     classes, split = make_split(t["barcode"], a.min_reads, a.n_train, a.n_val, a.n_test, a.seed)
     cmap = {b: i for i, b in enumerate(classes)}
     y_all = np.array([cmap.get(int(b), -1) for b in t["barcode"]], dtype=np.int64)
-    x_all = (t["paa"] if a.arch in ("dpc", "dpcp_paa") else t["res"]).astype(np.float32)
+    if a.arch == "dpcp2d":
+        x_all = t["seg"]
+    else:
+        x_all = (t["paa"] if a.arch in ("dpc", "dpcp_paa") else t["res"]).astype(np.float32)
     if a.arch == "dpcp_paa":
         med = np.median(x_all, 1, keepdims=True)
         mad = np.median(np.abs(x_all - med), 1, keepdims=True) * 1.4826
@@ -137,7 +172,7 @@ def main(argv=None):
     train_s = time.time() - t0
 
     model.load_state_dict(torch.load(os.path.join(a.out, "best.pt"), map_location=dev))
-    torch.save({"arch": a.arch, "classes": classes, "length": int(x_all.shape[1]),
+    torch.save({"arch": a.arch, "classes": classes, "length": 224 * 224 if a.arch == "dpcp2d" else int(x_all.shape[1]),
                 "state_dict": model.state_dict(), "version": __version__},
                os.path.join(a.out, "model.pt"))
     if dev.type == "cuda":

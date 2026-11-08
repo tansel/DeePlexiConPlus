@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from deeplexiconplus import segment, transforms
-from deeplexiconplus.models import ResNet18_1D, ResNet20v2_2D, gasf_batch
+from deeplexiconplus.models import ResNet18_1D, ResNet18_2D, ResNet20v2_2D, fold_batch, fourier_resample, gasf_batch
 
 HERE = os.path.dirname(__file__)
 
@@ -66,3 +66,22 @@ def test_networks_forward():
     n2 = sum(p.numel() for p in m2.parameters())
     # Keras resnet_v2 depth 20 on 224 x 224 with 4 classes: convolutional part plus a 12,544 x 4 dense layer
     assert 600_000 < n2 < 700_000, n2
+
+
+def test_fourier_resample_matches_scipy():
+    from scipy import signal as sps
+    rng = np.random.default_rng(5)
+    for n, num in ((6001, 50176), (6000, 50176), (8000, 1024), (7001, 1024), (1024, 1024)):
+        x = rng.normal(80, 10, n)
+        np.testing.assert_allclose(fourier_resample(torch.from_numpy(x), num).numpy(),
+                                   sps.resample(x, num), atol=1e-8)
+
+
+def test_fold_matches_numpy_path():
+    rng = np.random.default_rng(6)
+    segs = [rng.normal(80, 10, n) for n in (5000, 9001)]
+    img = fold_batch([torch.from_numpy(s) for s in segs]).numpy()
+    assert img.shape == (2, 1, 224, 224)
+    for i, s in enumerate(segs):
+        np.testing.assert_allclose(img[i, 0].ravel(), transforms.resample(s, 224 * 224), atol=1e-4)
+    assert ResNet18_2D(7)(torch.zeros(2, 1, 224, 224)).shape == (2, 7)
