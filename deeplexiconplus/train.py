@@ -20,6 +20,9 @@ from torch import nn
 from . import __version__
 from .models import build, gasf_batch
 
+# Same scoring batch for every arm; 1,024 runs DeePlexiCon's full-resolution 2D net out of memory on 24 GB.
+EVAL_BS = 256
+
 
 class Segments:
     """Variable-length barcode cuts stored end to end; x[idx] returns a list of float32 arrays."""
@@ -157,7 +160,7 @@ def main(argv=None):
             sched.step()
             tl += loss.item() * len(yb)
             n += len(yb)
-        pv = predict(model, a.arch, xs["val"], 1024, dev)
+        pv = predict(model, a.arch, xs["val"], EVAL_BS, dev)
         va = float((pv.argmax(1) == ys["val"]).mean())
         history.append({"epoch": ep + 1, "train_loss": tl / n, "val_acc": va, "elapsed_s": time.time() - t0})
         print(json.dumps(history[-1]), flush=True)
@@ -173,7 +176,7 @@ def main(argv=None):
     if dev.type == "cuda":
         torch.cuda.synchronize()
     t1 = time.time()
-    pt = predict(model, a.arch, xs["test"], 1024, dev)
+    pt = predict(model, a.arch, xs["test"], EVAL_BS, dev)
     if dev.type == "cuda":
         torch.cuda.synchronize()
     infer_s = time.time() - t1

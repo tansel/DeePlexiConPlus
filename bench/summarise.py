@@ -50,4 +50,4 @@ for arch in ("dpc", "dpcp_paa", "dpcp", "dpcp2d"):
           f"| {fmt([r['test_reads_per_second'] for r in rs], False)} |")
 dev = {r["device"] for r in recs}
 print(f"\nDevice: {', '.join(dev)}. Throughput is GPU inference from the prepared table in batches of "
-      f"1,024 (GASF built on the GPU for DeePlexiCon); it leaves out file reading and segmentation.")
+      f"256 (GASF built on the GPU for DeePlexiCon); it leaves out file reading and segmentation.")
