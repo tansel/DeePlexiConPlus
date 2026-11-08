@@ -10,7 +10,7 @@ from collections import defaultdict
 NAMES = {"dpc": "DeePlexiCon: GASF 224 x 224, ResNet-20 v2 (2D)",
          "dpcp_paa": "1D ResNet-18 on the 224-point PAA vector",
          "dpcp": "DeePlexiConPlus: resampled 1,024 points, 1D ResNet-18",
-         "dpcp2d": "DeePlexiConPlus 2D: resampled to 50,176 points, folded 224 x 224, 2D ResNet-18"}
+         "dpcp2d": "DeePlexiConPlus 2D: resampled 1,024 points, dense layer to 224 x 224, 2D ResNet-18"}
 
 recs = [json.load(open(p)) for p in sys.argv[1:]]
 by = defaultdict(list)
@@ -50,4 +50,4 @@ for arch in ("dpc", "dpcp_paa", "dpcp", "dpcp2d"):
           f"| {fmt([r['test_reads_per_second'] for r in rs], False)} |")
 dev = {r["device"] for r in recs}
 print(f"\nDevice: {', '.join(dev)}. Throughput is GPU inference from the prepared table in batches of "
-      f"1,024 (GASF and the 224 x 224 fold built on the GPU); it leaves out file reading and segmentation.")
+      f"1,024 (GASF built on the GPU for DeePlexiCon); it leaves out file reading and segmentation.")

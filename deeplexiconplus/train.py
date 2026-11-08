@@ -18,7 +18,7 @@ import torch
 from torch import nn
 
 from . import __version__
-from .models import build, fold_batch, gasf_batch
+from .models import build, gasf_batch
 
 
 class Segments:
@@ -78,8 +78,6 @@ def batches(x, y, bs, shuffle, rng):
 
 
 def to_input(arch, xb, dev):
-    if arch == "dpcp2d":
-        return fold_batch([torch.from_numpy(s).to(dev, non_blocking=True) for s in xb.as_list()])
     xb = torch.from_numpy(xb).to(dev, non_blocking=True)
     return gasf_batch(xb) if arch == "dpc" else xb.unsqueeze(1)
 
@@ -124,14 +122,11 @@ def main(argv=None):
     torch.manual_seed(a.seed)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    t = load_table(a.data, with_segments=a.arch == "dpcp2d")
+    t = load_table(a.data)
     classes, split = make_split(t["barcode"], a.min_reads, a.n_train, a.n_val, a.n_test, a.seed)
     cmap = {b: i for i, b in enumerate(classes)}
     y_all = np.array([cmap.get(int(b), -1) for b in t["barcode"]], dtype=np.int64)
-    if a.arch == "dpcp2d":
-        x_all = t["seg"]
-    else:
-        x_all = (t["paa"] if a.arch in ("dpc", "dpcp_paa") else t["res"]).astype(np.float32)
+    x_all = (t["paa"] if a.arch in ("dpc", "dpcp_paa") else t["res"]).astype(np.float32)
     if a.arch == "dpcp_paa":
         med = np.median(x_all, 1, keepdims=True)
         mad = np.median(np.abs(x_all - med), 1, keepdims=True) * 1.4826
@@ -141,7 +136,7 @@ def main(argv=None):
     np.savez(os.path.join(a.out, "split.npz"), classes=np.array(classes),
              **{f"{k}_ids": t["ids"][v] for k, v in split.items()})
 
-    model = build(a.arch, len(classes)).to(dev)
+    model = build(a.arch, len(classes), in_length=int(x_all.shape[1])).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     steps = a.epochs * ((len(ys["train"]) + a.bs - 1) // a.bs)
@@ -172,7 +167,7 @@ def main(argv=None):
     train_s = time.time() - t0
 
     model.load_state_dict(torch.load(os.path.join(a.out, "best.pt"), map_location=dev))
-    torch.save({"arch": a.arch, "classes": classes, "length": 224 * 224 if a.arch == "dpcp2d" else int(x_all.shape[1]),
+    torch.save({"arch": a.arch, "classes": classes, "length": int(x_all.shape[1]),
                 "state_dict": model.state_dict(), "version": __version__},
                os.path.join(a.out, "model.pt"))
     if dev.type == "cuda":

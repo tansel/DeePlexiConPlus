@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # DeePlexiCon (GASF + ResNet-20 v2) against DeePlexiConPlus (resampled signal + 1D ResNet-18),
-# plus the dpcp2d arm (signal folded to 224 x 224, 2D ResNet-18) and the dpcp_paa arm, on the same
+# plus the dpcp2d arm (a learned dense layer maps the 1,024-point vector
+# to 224 x 224 for a 2D ResNet-18) and the dpcp_paa arm, on the same
 # reads, classes and split for each seed.
 # Usage: bench/run_bench.sh <table dir> <out dir> [epochs] [seeds...]
 set -euo pipefail

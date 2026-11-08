@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from deeplexiconplus import segment, transforms
-from deeplexiconplus.models import ResNet18_1D, ResNet18_2D, ResNet20v2_2D, fold_batch, fourier_resample, gasf_batch
+from deeplexiconplus.models import ResNet18_1D, ResNet18_2D, ResNet20v2_2D, fourier_resample, gasf_batch
 
 HERE = os.path.dirname(__file__)
 
@@ -77,11 +77,8 @@ def test_fourier_resample_matches_scipy():
                                    sps.resample(x, num), atol=1e-8)
 
 
-def test_fold_matches_numpy_path():
-    rng = np.random.default_rng(6)
-    segs = [rng.normal(80, 10, n) for n in (5000, 9001)]
-    img = fold_batch([torch.from_numpy(s) for s in segs]).numpy()
-    assert img.shape == (2, 1, 224, 224)
-    for i, s in enumerate(segs):
-        np.testing.assert_allclose(img[i, 0].ravel(), transforms.resample(s, 224 * 224), atol=1e-4)
-    assert ResNet18_2D(7)(torch.zeros(2, 1, 224, 224)).shape == (2, 7)
+def test_dpcp2d_lifts_vector_to_image():
+    from deeplexiconplus.models import build
+    m = build("dpcp2d", 7, in_length=1024)
+    assert m(torch.zeros(2, 1, 1024)).shape == (2, 7)
+    assert m.lift.out_features == 224 * 224

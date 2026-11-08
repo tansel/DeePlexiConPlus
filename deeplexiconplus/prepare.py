@@ -10,7 +10,7 @@ two inputs the benchmark compares, both from the same cut:
   res   the DeePlexiConPlus input, resampled to --length points
   paa   the DeePlexiCon input before the GASF step, PAA to --image points
   seg   the cut itself in pA as float16, all reads end to end, read i at seg[seg_off[i]:seg_off[i+1]],
-        for front ends computed at training time (the 224 x 224 fold of dpcp2d)
+        for front ends computed later at other lengths
 
 Output is one .npz per run in --out, merged by `merge`.
 """

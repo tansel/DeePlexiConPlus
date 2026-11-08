@@ -67,10 +67,17 @@ class BasicBlock2d(nn.Module):
 
 
 class ResNet18_2D(nn.Module):
-    """ImageNet ResNet-18 layout with one input channel, for the 224 x 224 folded signal."""
+    """ImageNet ResNet-18 layout with one input channel.
 
-    def __init__(self, num_classes, widths=(64, 128, 256, 512)):
+    With `in_length` set, the input is the resampled signal vector and the first layer is a learned
+    dense map from it to side x side values, reshaped into a one-channel image. Training decides how
+    the signal is laid out in two dimensions.
+    """
+
+    def __init__(self, num_classes, widths=(64, 128, 256, 512), in_length=None, side=224):
         super().__init__()
+        self.side = side
+        self.lift = nn.Linear(in_length, side * side) if in_length else None
         self.stem = nn.Sequential(
             nn.Conv2d(1, widths[0], 7, 2, 3, bias=False), nn.BatchNorm2d(widths[0]), nn.ReLU(inplace=True),
             nn.MaxPool2d(3, 2, 1))
@@ -83,6 +90,8 @@ class ResNet18_2D(nn.Module):
         self.head = nn.Linear(cin, num_classes)
 
     def forward(self, x):
+        if self.lift is not None:
+            x = self.lift(x.flatten(1)).view(-1, 1, self.side, self.side)
         x = self.body(self.stem(x))
         return self.head(x.mean((-2, -1)))
 
@@ -101,19 +110,6 @@ def fourier_resample(sig, num):
         elif num > nx:
             Y[n // 2] *= 0.5
     return torch.fft.irfft(Y, num) * (num / nx)
-
-
-def fold_batch(segs, side=224):
-    """DeePlexiConPlus 2D input: resample each segment to side*side points, scale it as
-    transforms.resample does (median 0, MAD 1), and fold it row by row into a side x side image."""
-    out = []
-    for s in segs:
-        y = fourier_resample(s, side * side)
-        med = y.quantile(0.5)
-        mad = (y - med).abs().quantile(0.5) * 1.4826
-        y = (y - med) / (mad if mad > 0 else 1.0)
-        out.append(y.float().view(side, side))
-    return torch.stack(out).unsqueeze(1)
 
 
 class PreactBottleneck2d(nn.Module):
@@ -170,7 +166,7 @@ def gasf_batch(paa):
     return (x.unsqueeze(2) * x.unsqueeze(1) - s.unsqueeze(2) * s.unsqueeze(1)).unsqueeze(1)
 
 
-def build(arch, num_classes):
+def build(arch, num_classes, in_length=1024):
     if arch in ("dpcp", "dpcp_paa"):
         # dpcp_paa: the same 1D network on DeePlexiCon's 224-point PAA vector, no GASF. It separates
         # the effect of dropping the image transform from the effect of the longer input.
@@ -178,5 +174,5 @@ def build(arch, num_classes):
     if arch == "dpc":
         return ResNet20v2_2D(num_classes)
     if arch == "dpcp2d":
-        return ResNet18_2D(num_classes)
+        return ResNet18_2D(num_classes, in_length=in_length)
     raise ValueError(arch)
