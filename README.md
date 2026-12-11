@@ -1,230 +1,200 @@
-![alt text](./img/logo.png "DeePlexiCon")
+# DeePlexiConPlus
 
-Signal-based demultiplexing of direct RNA sequencing reads using convolutional neural networks
+Barcode demultiplexing of nanopore direct RNA reads from the raw signal.
 
-## IMPORTANT WARNING 
+DeePlexiConPlus is a PyTorch rewrite of [DeePlexiCon](https://github.com/Psy-Fer/deeplexicon)
+(Smith et al., Genome Research 2020). DeePlexiCon cut the DNA barcode adapter out of each read,
+turned that stretch of signal into a Gramian Angular Summation Field image and classified the image
+with a 2D ResNet-20. DeePlexiConPlus keeps the same cut, resamples it to 1,024 points and classifies
+it with a 1D ResNet-18, so the network learns its own view of the signal instead of seeing it
+through an image transform.
 
-Please note:  **If using GPU mode, please check which CUDA version you are using!**
-- DeePlexiCon works with **CUDA v10**.
-- DeePlexiCon does **NOT** currently work with CUDA v11, which is typically used by latest GPU cards. 
-- DeePlexiCon does **NOT** currently work with RNA flowcells/RNA-004 kits.
-- We will be offering a solution to demultiplex direct RNA reads using RNA flowcells/RNA-004 kits, CUDA v11 and/or latest GPU cards very soon. Thanks!
+The original DeePlexiCon code, models and documentation are kept unchanged in `legacy/`.
 
-## Table of Contents
-- [About DeePlexiCon](#About-DeePlexiCon)
-- [Documentation](#Documentation) 
-- [Installation](#Installation) 
-- [Releases and Usage](#Releases-and-Usage) 
-- [How to build barcoded direct RNA sequencing libraries](#How-to-build-barcoded-direct-RNA-sequencing-libraries)
-- [Dependencies and versions](#Dependencies-and-versions) 
-- [Citing this work](#Citing-this-work) 
-- [Contact](#Contact) 
- 
-## About DeePlexiCon
-DeePlexiCon is a tool to demultiplex barcoded direct RNA sequencing reads from Oxford Nanopore Technologies.
-Please note that the software has been tested and validated with a set of 4x20bp barcodes listed below:                                     
+## Contents
 
-- Barcode 1: GGCTTCTTCTTGCTCTTAGG
-- Barcode 2: GTGATTCTCGTCTTTCTGCG
-- Barcode 3: GTACTTTTCTCTTTGCGCGG
-- Barcode 4: GGTCTTCGCTCGGTCTTATT
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Commands](#commands)
+- [Training data](#training-data)
+- [The benchmark](#the-benchmark)
+- [Layout](#layout)
+- [Citing](#citing)
+- [Licence](#licence)
 
-![alt text](./img/Fig.png "DeePlexiCon-Fig")
+## Install
 
-Please see below further instructions about how to build barcoded direct RNA libraries.
+Python 3.11 or newer.
 
-### What's included
-- Script to demultiplex direct RNA fast5 reads, barcoded using the strategy described above
-- Example fast5 data built using the 4 custom barcoded adaptors
-
-
-## Documentation
-
-* Full documentation: https://psy-fer.github.io/deeplexicon/
-* Preprint: https://www.biorxiv.org/content/10.1101/864322v2.abstract
-* Publication in Genome Research: https://genome.cshlp.org/content/30/9/1345
-
-## Installation
-
-### For Ubuntu 16.04
-#### add python 3.7 repo (not on default 16.04 ppa repos)
-
-    sudo add-apt-repository ppa:deadsnakes/ppa
-    sudo apt-get update
-    sudo apt install python3.7 python3.7-dev python3.7-venv
-
-<!-- #### TMP option: add python3.7
-    sudo apt install python3.7 python3.7-dev python3.7-venv
-    python3.7 -m venv ./DPC
-    source ./DPC/bin/activate
-    pip install Keras==2.2.4 Pandas PyTs Scikit-learn numba==0.45.0 TensorFlow==1.13.1
- -->
-
-### Linux with python3.7
-#### Create environtment
-
-    python3.7 -m venv ./Deeplexicon/
-
-
-#### clone git repository
-
-    git clone https://github.com/Psy-Fer/deeplexicon.git
-
-#### source and install requirements CPU
-    source Deeplexicon/bin/activate
-    pip install ont_fast5_api h5py==2.10 Keras==2.2.4 Pandas PyTs==0.8.0 Scikit-learn numba==0.53 TensorFlow==1.13.1
-
-#### Source and install requirements GPU (experimental)
-
-Demultiplexing on GPU will be ~10x faster compared to CPU. 
-
-1. Install cuda-10-0 and [cuDNN v7.6](https://developer.nvidia.com/rdp/cudnn-archive). 
-
-```bash
-# install cuda-10-0
-sudo apt install cuda-10-0
-# cuDNN needs to be downloaded & installed manually from https://developer.nvidia.com/rdp/cudnn-archive
+```
+pip install "deeplexiconplus[pod5] @ git+https://github.com/tansel/DeePlexiConPlus"
 ```
 
-2. Install dependencies
+The extras choose which read formats you can open:
 
-```bash
-mkdir -p ~/src
-git clone https://github.com/Psy-Fer/deeplexicon.git
+| Extra   | Formats               |
+|---------|-----------------------|
+| `pod5`  | POD5                  |
+| `fast5` | FAST5, single or multi read |
+| `slow5` | SLOW5 and BLOW5       |
+| `check` | pyts and pytest, for the test suite |
 
-python3 -m venv ~/src/venv/deeplexicon-gpu
-source ~/src/venv/deeplexicon-gpu/bin/activate
-pip install h5py==2.10 Keras==2.2.4 Pandas PyTs==0.8.0 Scikit-learn numba==0.53 TensorFlow-gpu==1.13.1
+Install several at once with `[pod5,fast5]`. A GPU is used when PyTorch can see one; otherwise
+everything runs on the CPU.
+
+## Quick start
+
+No trained DeePlexiConPlus model is published yet, so the first step is training one on your own
+barcoded reads (see [Training data](#training-data)). With a model in hand:
+
+```
+deeplexiconplus dmux -p reads/ -m model.pt -o calls.tsv
 ```
 
-3. Enjoy!
+`calls.tsv` has one row per read:
 
-```bash
-source ~/src/venv/deeplexicon-gpu
-# single-core version
-time ~/src/deeplexicon/deeplexicon_sub.py dmux -g -p Fast5_folder -m ~/src/deeplexicon/models/resnet20-final.h5 > demux-gpu.tsv
+| Column | Meaning |
+|--------|---------|
+| `file` | the file the read came from |
+| `ReadID` | the read ID |
+| `Barcode` | `bc_<n>`, or `unknown` below the threshold, or `no_segment` when no barcode adapter was found |
+| `Confidence` | the top class probability |
+| `P_bc_<n>` | the probability for each barcode |
 
-# or multi-threaded version
-time ~/src/deeplexicon/deeplexicon_multi.py dmux -g --threads 4 -p Fast5_folder -m ~/src/deeplexicon/models/resnet20-final.h5 > demux_multi-gpu.tsv
+## Commands
+
+```
+deeplexiconplus dmux     assign barcodes to reads
+deeplexiconplus prepare  build training tables from SquiggleKit outputs
+deeplexiconplus train    train and score a model
 ```
 
-### Docker images
+### dmux
 
-You can find [Docker images for CPU and GPU](https://hub.docker.com/repository/docker/lpryszcz/deeplexicon/).
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `-p, --path` | required | POD5, FAST5 or BLOW5 files or folders, searched recursively |
+| `-m, --model` | required | `model.pt` written by `train` |
+| `-s, --threshold` | 0.5 | reads whose top probability is below this are called `unknown` |
+| `-b, --batch-size` | 1024 | reads scored per batch |
+| `-o, --output` | stdout | output TSV |
+| `--cpu` | off | run on the CPU even when a GPU is present |
 
-```bash
-time docker run -u $UID:$GID -v /path_to_fast:/data lpryszcz/deeplexicon:1.2.0 deeplexicon_multi.py dmux --threads 2 -p /data -m deeplexicon/models/resnet20-final.h5 > docker.demux2.tsv
+The barcode adapter is located with a port of DeePlexiCon's `dRNA_segmenter`, using the same
+constants, so a cut here matches a cut made by the original code.
 
-# or using GPU version - you'll need to have nvidia-docker and CUDA installed
-time docker run --gpus all -u $UID:$GID -v /path_to_fast:/data lpryszcz/deeplexicon:1.2.0-gpu deeplexicon_sub.py dmux -p /data -m deeplexicon/models/resnet20-final.h5 > $d.demux.docker-gpu.tsv
+### prepare
+
+Builds one `.npz` table per sequencing run from SquiggleKit-style outputs under `--root`:
+
+```
+label/*_<RUN>.binned.tsv   readID, construct, barcode   (no header)
+seg/s<RUN>.tsv             ReadID, start, stop           (header)
+squig/t<RUN>.tsv           ReadID, signal_pA values ...  (header)
 ```
 
-### Comparison of runtimes
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--root` | required | folder holding `label/`, `seg/` and `squig/` |
+| `--out` | required | where the tables go |
+| `--length` | 1024 | points in the resampled DeePlexiConPlus input |
+| `--image` | 224 | points in the PAA vector DeePlexiCon's GASF is built from |
+| `--min-len` | 1000 | shortest barcode cut kept, in samples |
+| `--procs` | 4 | runs prepared in parallel |
 
-Version 1.2.0: optimisation of segmentation (10x speed-up) and gpu support. 
+Each table holds both inputs, cut from the same reads, so every arm of the benchmark sees the same
+data.
 
-- v1.1.0 103m (user: 184m)
-- v1.2.0 22:43 (user: 142m)
-- v1.2.0 gpu 2:49 (user: 2:48)
-- v1.2.0 gpu --threads 2 2:05 (user 5:46)
+### train
 
-## Releases and Usage
+```
+deeplexiconplus train --arch dpcp --data tables/*.npz --out runs/dpcp_s0 --seed 0
+```
 
-### Version 1.1.0 (pre-release)
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--arch` | required | `dpcp` (DeePlexiConPlus), `dpc` (DeePlexiCon), `dpcp_paa` or `dpcp2d`, see below |
+| `--data` | required | tables written by `prepare` |
+| `--out` | required | output folder |
+| `--min-reads` | 4000 | barcodes with fewer reads are left out |
+| `--n-train`, `--n-val`, `--n-test` | 3000, 500, 500 | reads per barcode in each part of the split |
+| `--epochs` | 25 | |
+| `--bs` | 256 | batch size |
+| `--lr` | 0.001 | peak learning rate of the one-cycle schedule |
+| `--seed` | 0 | seeds the split and the weights |
 
-#### Demultiplex the reads (fast5 input)
+The split is by read, stratified by barcode, as in the original DeePlexiCon evaluation. The
+validation reads pick the epoch, and the test reads are scored once at the end. Reads from one
+sequencing run can fall in both training and test, so a test score here says how well the model
+separates barcodes within the runs it was trained on, not how it carries to a new run.
 
-    python3 deeplexicon.py dmux -p ~/top/fast5/path/ -f multi -m models/resnet20-final.h5 > output.tsv
+The output folder holds:
 
-#### Split fastq
+- `model.pt`, the checkpoint `dmux` reads
+- `record.json`, with the arguments, software versions, device, per-epoch history, test accuracy,
+  accuracy and read recovery at a range of confidence cuts, and timings
+- `split.npz`, the read IDs in each part of the split
+- `test_prob.npy`, the class probabilities for every test read, so any metric can be recomputed
 
-    python3 deeplexicon.py split -i output.tsv -q combined.fastq -o dmux_folder/ -s sample_name
+## Training data
 
-#### Train a new model
+`data/` holds the read IDs and labels of the original DeePlexiCon training, validation and test
+sets, and `refs/` the reference sequences those reads were mapped to. The barcode labels come from
+mapping each read's RNA to the construct ligated to its barcode, then keeping only reads that map
+uniquely at MAPQ 60. `data/README.md` describes the process.
 
-Please see full documentation for further explanation
+## The benchmark
 
-    python deeplexicon.py train --path /fast5/top/path/ --train_truth train.tsv --test_truth test.tsv --val_truth val.tsv
+`bench/` compares four arms on the same reads, classes and split for each seed:
 
+| Arch | Input | Network |
+|------|-------|---------|
+| `dpc` | 224-point PAA vector, then a 224 x 224 GASF image | 2D ResNet-20 v2 (DeePlexiCon) |
+| `dpcp` | barcode cut resampled to 1,024 points | 1D ResNet-18 (DeePlexiConPlus) |
+| `dpcp_paa` | the same 224-point PAA vector `dpc` uses, no GASF | 1D ResNet-18 |
+| `dpcp2d` | 1,024 points, a learned dense layer to 224 x 224 | 2D ResNet-18 |
 
-### Version 1.0.0 (stable)
+`dpcp_paa` separates the effect of dropping the image transform from the effect of the longer
+input. `dpcp2d` was dropped after it came last at seed 0.
 
-#### Running the software
+```
+bench/run_bench.sh <table dir> <out dir> [epochs] [seeds...]
+python bench/summarise.py <out dir>/*/record.json
+python bench/confusion.py <table dir> <run dir> [<run dir> ...]
+python bench/plot_confusion.py out.png "title A" a.csv ["title B" b.csv ...] [--annotate]
+```
 
-    python3 deeplexicon.py -p ~/top/fast5/path/ -f multi -m models/resnet20-final.h5 > output.tsv
+`summarise.py` builds the results table from the `record.json` files alone, and `confusion.py`
+rebuilds each run's confusion matrix from its saved test probabilities and checks it against the
+record.
 
-#### Split fastq
+## Layout
 
-    python3 fastq_splitter.py -d output.tsv -q combined.fastq -o dmux_folder/ -s sample_name
+```
+deeplexiconplus/   the package: io, segment, transforms, models, prepare, train, cli
+bench/             the benchmark runner and the scripts that summarise it
+tests/             checks against the original code (segmenter, GASF, resampling)
+legacy/            the original DeePlexiCon: scripts, notebooks, Keras models, README
+docs/              the original DeePlexiCon documentation site
+models/            the original DeePlexiCon Keras models used by legacy/deeplexicon.py
+data/, refs/       the original training read lists and reference sequences
+```
 
+Run the tests with:
 
-Please note, the current algorithm has been trained to demultiplex the 4 barcodes shown above. It will not accurately demultiplex reads if different sequences are used.
+```
+pip install -e ".[check]"
+pytest
+```
 
-## How to build barcoded direct RNA sequencing libraries
+## Citing
 
-To build the barcoded libraries, the oligo DNA sequences listed below should be used instead of those coming with the direct RNA sequencing kit (RTA). The barcode is embedded in the oligoA sequence, which will be ligated to the RNA molecule during the library preparation.
+DeePlexiConPlus has no paper of its own yet. Please cite DeePlexiCon:
 
-These oligos are designed to barcode libraries which have been enriched with oligodT beads (i.e. RNA should have polyA tail to anneal to oligoB). Each oligoA matches an oligoB.
+Smith MA\*, Ersavas T\*, Ferguson JM\*, Liu H, Lucas MC, Begik O, Bojarski L, Barton K, Novoa EM.
+Molecular barcoding of native RNAs using nanopore sequencing and deep learning.
+*Genome Research* 30(9):1345 to 1353 (2020). https://doi.org/10.1101/gr.260836.120
 
-OligoA :
+## Licence
 
-- OligoA_shuffle1: 5'-/5Phos/GGCTTCTTCTTGCTCTTAGGTAGTAGGTTC-3' (same as in ONT RTA):
-- OligoA_shuffle2: 5'-/5Phos/GTGATTCTCGTCTTTCTGCGTAGTAGGTTC-3'
-- OligoA_shuffle3: 5'-/5Phos/GTACTTTTCTCTTTGCGCGGTAGTAGGTTC-3'
-- OligoA_shuffle4: 5'-/5Phos/GGTCTTCGCTCGGTCTTATTTAGTAGGTTC-3'
-
-OligoB:
-
-- OligoB_shuffle1: 5’-GAGGCGAGCGGTCAATTTTCCTAAGAGCAAGAAGAAGCCTTTTTTTTTT-3’  (same as in ONT RTA)
-- OligoB_shuffle2: 5’-GAGGCGAGCGGTCAATTTTCGCAGAAAGACGAGAATCACTTTTTTTTTT-3’
-- OligoB_shuffle3: 5’-GAGGCGAGCGGTCAATTTTCCGCGCAAAGAGAAAAGTACTTTTTTTTTT-3’
-- OligoB_shuffle4: 5’-GAGGCGAGCGGTCAATTTTAATAAGACCGAGCGAAGACCTTTTTTTTTT-3’
-
-
-## Dependencies and versions
-
-Please note, if using GPU mode, DeePlexiCon only works with CUDA v10!!! (it does not work properly with CUDA v11, we are currently working on offering a solution for this, should be released early 2024)
-
-### Additional information:
-
-Full library versions used:
-
-    absl-py==0.7.1
-    astor==0.8.0
-    cycler==0.10.0
-    gast==0.2.2
-    google-pasta==0.1.7
-    grpcio==1.22.0
-    h5py==2.9.0
-    joblib==0.13.2
-    Keras==2.2.4
-    Keras-Applications==1.0.8
-    Keras-Preprocessing==1.1.0
-    kiwisolver==1.1.0
-    llvmlite==0.29.0
-    Markdown==3.1.1
-    matplotlib==3.1.1
-    numba==0.45.0
-    numpy==1.17.0
-    pandas==0.25.0
-    protobuf==3.9.1
-    pyparsing==2.4.2
-    python-dateutil==2.8.0
-    pyts==0.8.0
-    pytz==2019.2
-    PyYAML==5.1.2
-    scikit-learn==0.21.3
-    scipy==1.3.1
-    six==1.12.0
-    tensorboard==1.14.0
-    tensorflow==1.14.0
-    tensorflow-estimator==1.14.0
-    termcolor==1.1.0
-    Werkzeug==0.15.5
-    wrapt==1.11.2
-
-## Citing this work:
-If you find this work useful, please cite:
-
-Smith MA*, Ersavas T*, Ferguson JM*, Liu H, Lucas MC, Begik O, Bojarski L, Barton K and Novoa EM. [Molecular barcoding of native RNAs using nanopore sequencing and deep learning](http://genome.cshlp.org/cgi/pmidlookup?view=long&pmid=32907883). Genome Res. 2020;30(9):1345-1353. doi:10.1101/gr.260836.120
-
+MIT, as for DeePlexiCon. See `LICENSE`.

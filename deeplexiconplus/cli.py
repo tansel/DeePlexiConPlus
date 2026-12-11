@@ -13,7 +13,7 @@ def dmux(a):
     from .transforms import paa, resample
 
     dev = torch.device("cuda" if torch.cuda.is_available() and not a.cpu else "cpu")
-    ck = torch.load(a.model, map_location=dev, weights_only=False)
+    ck = torch.load(a.model, map_location=dev, weights_only=True)
     model = build(ck["arch"], len(ck["classes"]), in_length=ck["length"]).to(dev).eval()
     model.load_state_dict(ck["state_dict"])
     classes = ck["classes"]

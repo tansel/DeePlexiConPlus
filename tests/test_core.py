@@ -82,3 +82,14 @@ def test_dpcp2d_lifts_vector_to_image():
     m = build("dpcp2d", 7, in_length=1024)
     assert m(torch.zeros(2, 1, 1024)).shape == (2, 7)
     assert m.lift.out_features == 224 * 224
+
+
+def test_checkpoint_loads_without_pickle(tmp_path):
+    # dmux loads model.pt with weights_only=True, so a checkpoint from train must hold only plain types.
+    from deeplexiconplus.models import build
+    m = build("dpcp", 4)
+    p = tmp_path / "model.pt"
+    torch.save({"arch": "dpcp", "classes": [1, 2, 3, 4], "length": 1024,
+                "state_dict": m.state_dict(), "version": "0.1.0"}, p)
+    ck = torch.load(p, weights_only=True)
+    assert ck["classes"] == [1, 2, 3, 4] and ck["arch"] == "dpcp"

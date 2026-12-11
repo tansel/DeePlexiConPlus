@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deeplexiconplus"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Signal-based demultiplexing of nanopore direct RNA reads with a 1D residual network, no image transform"
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "Tansel Ersavas" }]
 requires-python = ">=3.11"
 dependencies = [
   "numpy>=1.26",
@@ -22,6 +23,10 @@ fast5 = ["ont-fast5-api>=4.1", "h5py>=3.10"]
 slow5 = ["pyslow5>=1.1"]
 pod5 = ["pod5>=0.3"]
 check = ["pyts>=0.13", "pytest>=8"]
+
+[project.urls]
+Source = "https://github.com/tansel/DeePlexiConPlus"
+DeePlexiCon = "https://github.com/Psy-Fer/deeplexicon"
 
 [project.scripts]
 deeplexiconplus = "deeplexiconplus.cli:main"
